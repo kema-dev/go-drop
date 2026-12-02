@@ -48,8 +48,6 @@ main() {
     run_args+=(--userns=keep-id)
   fi
 
-  "${engine}" build --tag "${image}:latest" --file "${root}/build/Containerfile" "${root}"
-
   echo "token: ${KEMA_DROP_TOKEN:+<KEMA_DROP_TOKEN>}${KEMA_DROP_TOKEN:-${state}/token}" >&2
 
   # --env TOKEN without a value inherits it, so the token never shows in the process list.
