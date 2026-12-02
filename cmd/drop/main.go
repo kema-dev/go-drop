@@ -24,7 +24,7 @@
 //
 // With a TOKEN, every request needs HTTP basic authentication: the user name is
 // ignored, the token is the password.
-// Without a TOKEN, anyone reaching the server can read and upload files.
+// Without a TOKEN, anyone reaching the server can read, upload and delete files.
 // Over HTTPS, a successful login also sets a 30-day cookie.
 // A token can be generated with:
 //
@@ -39,8 +39,9 @@
 //
 // From a browser, open one of the URLs logged at start. With a TOKEN, leave
 // the user name empty and enter the token as password. The page uploads files,
-// saves pasted text as a text file, and lists the shared files with a link to
-// download, view or, for small text files, copy each of them to the clipboard.
+// saves pasted text as a text file, and lists the shared files: the name opens
+// the file in the browser, with a link to download, delete or, for small text
+// files, copy each of them to the clipboard.
 //
 // From a shell, with -k only needed for a self-signed certificate, -u only
 // with a TOKEN, and http instead of https without TLS:
@@ -53,6 +54,9 @@
 //
 //	# Download a file.
 //	curl -k -u :$TOKEN -OJ https://host:8000/f/file.txt
+//
+//	# Delete a file.
+//	curl -k -u :$TOKEN -X DELETE https://host:8000/f/file.txt
 package main
 
 import (
@@ -157,6 +161,7 @@ func run() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /f/{name}", s.download)
+	mux.HandleFunc("DELETE /f/{name}", s.remove)
 	mux.HandleFunc("PUT /up/{name}", s.upload)
 	mux.HandleFunc("POST /paste", s.paste)
 
@@ -498,6 +503,56 @@ func (s *server) download(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, name, info.ModTime(), f)
 }
 
+// remove deletes a regular file. [os.Root.Remove] would also delete an empty
+// directory and the page only lists regular files, so anything else is
+// reported as not found. Lstat does not follow symlinks, so a symlink is
+// never deleted through here either.
+func (s *server) remove(w http.ResponseWriter, r *http.Request) {
+	name, err := cleanName(r.PathValue("name"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+
+		return
+	}
+
+	info, err := s.root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		http.NotFound(w, r)
+
+		return
+	}
+
+	if err != nil {
+		slog.Error("stating", slog.String("name", name), slog.Any("err", err))
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
+		return
+	}
+
+	if !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+
+		return
+	}
+
+	err = s.root.Remove(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		http.NotFound(w, r)
+
+		return
+	}
+
+	if err != nil {
+		slog.Error("deleting", slog.String("name", name), slog.Any("err", err))
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+
+		return
+	}
+
+	slog.Info("deleted", slog.String("name", name))
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // upload streams the request body into a new file named after the URL.
 func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	name, err := cleanName(r.PathValue("name"))
@@ -593,20 +648,22 @@ const pageHTML = `<!doctype html>
 <title>Drop</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M16 6v12m-5-5 5 5 5-5M8 22v2h16v-2' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
-:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--card:#f3f3f5;--acc:#2563eb;--bd:#d8d8de}
-@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mut:#999;--card:#1c1c20;--acc:#6ea0ff;--bd:#333}}
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--card:#f3f3f5;--acc:#2563eb;--bd:#d8d8de;--del:#c62828;--dl:#2e7d32}
+@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mut:#999;--card:#1c1c20;--acc:#6ea0ff;--bd:#333;--del:#e0574f;--dl:#3d9a6a}}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:42rem;padding:1rem;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif}
 h2{margin:1.4rem 0 .5rem;font-size:1.05rem}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:.8rem}
 textarea{width:100%;min-height:7rem;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:.5rem;font:inherit}
-button,label.btn{display:inline-block;margin-top:.5rem;padding:.55rem 1rem;border:0;border-radius:8px;background:var(--acc);color:#fff;font:inherit;cursor:pointer}
+button,label.btn,a.btn{display:inline-block;margin-top:.5rem;padding:.55rem 1rem;border:0;border-radius:8px;background:var(--acc);color:#fff;font:inherit;text-decoration:none;cursor:pointer}
 input[type=file]{display:none}
 ul{list-style:none;margin:0;padding:0}
 li{display:flex;gap:.6rem;align-items:baseline;padding:.45rem 0;border-bottom:1px solid var(--bd)}
 li a.n{flex:1;word-break:break-all;color:var(--acc);text-decoration:none}
 li small,.mut{color:var(--mut)}
-li button{margin:0;padding:.1rem .6rem;font-size:.8rem}
+li button,li a.btn{margin:0;padding:.1rem .6rem;font-size:.8rem}
+li button.rm{background:var(--del)}
+li a.btn{background:var(--dl)}
 #st div{margin:.2rem 0;font-size:.9rem}
 </style></head><body>
 <h2>Upload files</h2>
@@ -622,7 +679,7 @@ li button{margin:0;padding:.1rem .6rem;font-size:.8rem}
 </div>
 <h2>Files</h2>
 <div class="card"><ul id="fl">
-{{range .}}<li><a class="n" href="f/{{.Href}}">{{.Name}}</a><a href="f/{{.Href}}?v=1" target="_blank" rel="noopener"><small>view</small></a>{{if .Copy}}<button class="cp" data-href="f/{{.Href}}">copy</button>{{end}}<small>{{.Size}}</small></li>
+{{range .}}<li><a class="n" href="f/{{.Href}}?v=1" target="_blank" rel="noopener">{{.Name}}</a><small>{{.Size}}</small><a class="btn" href="f/{{.Href}}">download</a>{{if .Copy}}<button class="cp" data-href="f/{{.Href}}">copy</button>{{end}}<button class="rm" data-href="f/{{.Href}}">delete</button></li>
 {{else}}<li class="mut">empty</li>
 {{end}}</ul></div>
 <script>
@@ -647,6 +704,15 @@ document.getElementById('pb').onclick=async function(){
   if(r.ok)location.reload();else alert('Failed '+r.status);
 };
 document.getElementById('fl').onclick=async function(e){
+  const d=e.target.closest('button.rm');
+  if(d){
+    const name=d.closest('li').querySelector('a.n').textContent;
+    if(!confirm('Delete '+name+'?'))return;
+    const r=await fetch(d.dataset.href,{method:'DELETE'});
+    // A file already deleted by someone else is gone either way, so reload.
+    if(r.ok||r.status===404)location.reload();else alert('Failed '+r.status);
+    return;
+  }
   const b=e.target.closest('button.cp');if(!b)return;
   // The clipboard write starts inside the click and receives the text later,
   // which keeps Safari happy. A fatal decoder rejects files that are not UTF-8.
