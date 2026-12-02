@@ -69,7 +69,7 @@ The server itself is configured with `DIR`, `ADDR`, `TLS_CERT`, `TLS_KEY`, `TOKE
 
 ### Production
 
-- Build and run the container with appropriate environment variables, mount a volume for persistence as needed
+- Run `ghcr.io/kema-dev/go-drop` with appropriate environment variables, mount a volume for persistence as needed
 
 ## Documentation
 
