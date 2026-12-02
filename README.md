@@ -22,6 +22,12 @@ Share files and simple data over HTTP between a server and a client using a clea
   curl -k -u ":${TOKEN}" -T <filepath> https://<host>:8000/up/<filename>
   ```
 
+- Delete a file via `curl`
+
+  ```bash
+  curl -k -u ":${TOKEN}" -X DELETE https://<host>:8000/f/<filename>
+  ```
+
 - Save text via `curl`
 
   ```bash
