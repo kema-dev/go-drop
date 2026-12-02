@@ -31,3 +31,25 @@ USER 65532:65532
 EXPOSE 8000/tcp
 
 ENTRYPOINT [ "/app" ]
+
+FROM scratch AS oci-labels
+
+LABEL org.opencontainers.image.description="Dead simple data sharing server"
+LABEL org.opencontainers.image.authors="kema-dev"
+LABEL org.opencontainers.image.url="ghcr.io/kema-dev/go-drop"
+LABEL org.opencontainers.image.documentation="https://github.com/kema-dev/go-drop"
+LABEL org.opencontainers.image.source="https://github.com/kema-dev/go-drop"
+LABEL org.opencontainers.image.vendor="kema-dev"
+LABEL org.opencontainers.image.licenses="MPL-2.0"
+
+
+FROM oci-labels AS main
+
+COPY --link --chown=65532:65532 --from=build /data /data
+COPY --link --from=build /app /app
+
+USER 65532:65532
+
+EXPOSE 8000/tcp
+
+ENTRYPOINT [ "/app" ]

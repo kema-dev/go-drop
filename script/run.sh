@@ -7,7 +7,7 @@ main() {
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   engine="${KEMA_CONTAINER_EXECUTABLE_NAME:-podman}"
 
-  image="$(awk '$1 == "module" { print tolower($2); exit }' "${root}/go.mod")"
+  image="$(awk '$1 == "module" { sub(/^github\.com/, "ghcr.io", $2); print tolower($2); exit }' "${root}/go.mod")"
   [[ -n "${image}" ]] || { echo "can't compute image name" >&2 ; exit 1; }
 
   state="${KEMA_DROP_STATE_PATH:-${XDG_STATE_HOME:-${HOME}/.local/state}/go-drop}"
