@@ -50,6 +50,4 @@ COPY --link --from=build /app /app
 
 USER 65532:65532
 
-EXPOSE 8000/tcp
-
 ENTRYPOINT [ "/app" ]
